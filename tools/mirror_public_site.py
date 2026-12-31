@@ -155,7 +155,6 @@ def main():
         content, etag = fetch(path)  # all small source files always re-validated
         validate_file(path, content)
         base[path] = content
-        fresh_meta[path] = {"etag": etag, "sha256": digest(content)}
     text = json.loads(base["data/text.json"])
     cal = json.loads(base["data/calendar.json"])
     slides = json.loads(base["data/slides.json"])
