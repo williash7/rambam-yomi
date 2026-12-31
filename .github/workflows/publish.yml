@@ -1,0 +1,52 @@
+name: Mirror and publish Rambam Yomi
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '15 6,14,18,21 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish.yml'
+      - 'tools/mirror_public_site.py'
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: rambam-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and validate public Rambam source
+        id: mirror
+        run: python3 tools/mirror_public_site.py
+      - name: Validate JavaScript and commit public app assets
+        run: |
+          set -euo pipefail
+          for file in site/*.js; do node --check "$file"; done
+          git add -- site .mirror-cache.json
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Refresh public Rambam Yomi lessons"
+            git push origin HEAD:main
+          fi
+      - name: Configure Pages
+        if: steps.mirror.outputs.deploy == 'true'
+        uses: actions/configure-pages@v5
+      - name: Package complete public site
+        if: steps.mirror.outputs.deploy == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        if: steps.mirror.outputs.deploy == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4
