@@ -114,7 +114,21 @@ def transform(path, content):
     if path == "sw.js":
         return content.replace(b'href="/"', b'href="./"')
     if path == "index.html":
-        return content.replace(b' crossorigin="use-credentials"', b"")
+        template = Path("tools/public-index.html").read_bytes()
+        # The hosted root injects per-request platform metadata. Never copy it.
+        # Compare the actual app body (not the host wrapper) to the audited HTML.
+        start = b'<a class="skip"'
+        end = b'</footer>'
+        if start not in content or end not in content or start not in template or end not in template:
+            raise ValueError("Public app structure changed; review static HTML template")
+        public_body = content[content.index(start):content.index(end) + len(end)]
+        known_body = template[template.index(start):template.index(end) + len(end)]
+        if public_body != known_body:
+            raise ValueError("App body changed; review and refresh audited HTML template")
+        for script in (b"install.js", b"rambam-sync.js", b"slide-viewer.js", b"app.js", b"manifest.webmanifest"):
+            if script not in content or script not in template:
+                raise ValueError("Expected public app file missing from HTML")
+        return template.replace(b' crossorigin="use-credentials"', b"")
     return content
 
 def load_cache():
@@ -201,7 +215,7 @@ def main():
         # Ensure we didn't mix manifests from two different source publications.
         for path, expected in base.items():
             content, _ = fetch(path)
-            if content != expected:
+            if transform(path, content) != transform(path, expected):
                 raise RuntimeError("Public website changed during download: " + path + "; retry the mirror")
         # Verify every referenced file exists and hashes match before stage becomes publishable.
         for path, sha in hashes.items():
