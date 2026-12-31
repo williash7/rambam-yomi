@@ -1,0 +1,8 @@
+.install-panel{padding-top:.78rem}
+.install-panel[hidden],.install-help[hidden]{display:none}
+.install-row{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}
+.install-caption{font-size:.92rem;color:var(--muted)}
+.install-help{margin-top:.55rem;padding:.72rem .9rem;border:1px solid var(--border);border-radius:.65rem;background:#fff;color:var(--ink)}
+.install-help p{margin:.22rem 0}
+@media(max-width:380px){.install-caption{font-size:.84rem}}
+@media(display-mode:standalone){.install-panel{display:none}}
