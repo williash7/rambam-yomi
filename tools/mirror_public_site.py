@@ -202,7 +202,7 @@ def main():
         for path, expected in base.items():
             content, _ = fetch(path)
             if content != expected:
-                raise RuntimeError("Public website changed during download; retry the mirror")
+                raise RuntimeError("Public website changed during download: " + path + "; retry the mirror")
         # Verify every referenced file exists and hashes match before stage becomes publishable.
         for path, sha in hashes.items():
             if digest((stage / path).read_bytes()) != sha:
