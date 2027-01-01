@@ -31,6 +31,18 @@ const hash=(d,c=0,h=1)=>'#day/'+d+'/'+(c+1)+'/'+h;
 const sync=window.RambamSync;
 const planFor=chapters=>chapters.map(c=>({ref:c.ref,number:c.chapter,count:c.paragraphs.length}));
 const loadablePlan=plan=>plan.length===3&&plan.every(c=>c.count>0);
+const lessonLabel=(c,h)=>c.preliminary?(c.ref.includes('Mitzvot')?'מצווה ':'סעיף ')+heb(h):'הלכה '+heb(h);
+const lessonTitle=(c,h)=>c.preliminary?c.name+' · '+lessonLabel(c,h):'פרק '+heb(c.chapter)+' · הלכה '+heb(h);
+const lessonSource=(c,h)=>c.preliminary?'https://www.sefaria.org/'+path(c.sourceRefs[h-1]||c.ref)+'?lang=he&vhe=hebrew%7CWikisource_Mishneh_Torah':sefaria(c.ref,h);
+function normalizePreliminary(schedule){
+ for(const day of Object.values(schedule)){
+  const first=day.items?.[0]?.[0];if(!first)continue;
+  const base=first.replace(/\.\d+(?:[.-]\d+)*$/,'');
+  const c=localSources.get(base);
+  if(c?.preliminary&&day.items.every(([ref])=>ref.startsWith(base+'.')))day.items=[[base,1]];
+ }
+ return schedule;
+}
 let syncView=null;
 let syncMessage='';
 let catchupDays=null,catchupDate=null,catchupBusy=false;
@@ -55,8 +67,8 @@ async function showCatchup(token){
     const batch=await Promise.all(dates.slice(i,i+8).map(async d=>{
      const chapters=await Promise.all(calendar[d].items.map(([r,n])=>chapter(r,n)));
      const plan=planFor(chapters);
-     if(!loadablePlan(plan))throw Error('טעינת נוסח ההלכות לתאריך '+fmtDate(d)+' לא הושלמה.');
-     if(sync.connected()){
+     if(!loadablePlan(plan)&&!chapters.every(c=>c.preliminary&&c.paragraphs.length))throw Error('טעינת נוסח ההלכות לתאריך '+fmtDate(d)+' לא הושלמה.');
+     if(sync.connected()&&loadablePlan(plan)){
       const shared=await sync.get(d);
       if(shared){if(!sync.samePlan(shared.plan,plan))throw Error('חלוקת הפרקים שונה בין האפליקציות.');applyShared(d,shared,plan);}
      }
@@ -82,7 +94,7 @@ async function catchupNext(d,c,h,refresh){
  if(catchupBusy)return;
  const token=epoch;catchupBusy=true;
  try{
-  if(!checked(d,c,h))await (sync.connected()?commitLinked(d,c,h,true):commit(d,c,h));
+  if(!checked(d,c,h))await (sync.connected()&&!c.preliminary?commitLinked(d,c,h,true):commit(d,c,h));
   if(token!==epoch)return;
   if(!checked(d,c,h)){refresh();return;}
   await route();
@@ -187,7 +199,7 @@ async function commitLinked(day,chapter,halacha,catchup=false){
  finally{view.saving=false;}
 }
 function commit(d,c,i,whole=false){
- if(sync.connected())return commitLinked(d,c,i);
+ if(sync.connected()&&!c.preliminary)return commitLinked(d,c,i);
  const current=readLog(d,c.ref);const set=new Set(current.items);const n=c.paragraphs.length;
  if(whole){if(set.size===n)set.clear();else for(let k=1;k<=n;k++)set.add(k);}
  else if(set.has(i))set.delete(i);else set.add(i);
@@ -319,7 +331,7 @@ function viewWide(){
 function drawWide(){
  const {d,chs,ci,h,c,refresh,catchup}=wideModel, slide=getSlide(c,h);
  const close=b('יציאה ממסך מלא','wide-close',closeWide);close.setAttribute('autofocus','');
- const title=e('h2',(catchup?'השלמות · '+catchupLabel(missingLessons(catchupDays).length)+' · '+fmtDate(d)+' · ':'')+'פרק '+heb(c.chapter)+' · הלכה '+heb(h),{id:'wide-title'});
+ const title=e('h2',(catchup?'השלמות · '+catchupLabel(missingLessons(catchupDays).length)+' · '+fmtDate(d)+' · ':'')+lessonTitle(c,h),{id:'wide-title'});
  const prev=h>1?hash(d,ci,h-1):ci>0&&chs[ci-1].paragraphs.length?hash(d,ci-1,chs[ci-1].paragraphs.length):null;
  const next=h<c.paragraphs.length?hash(d,ci,h+1):ci<chs.length-1?hash(d,ci+1,1):null;
  const go=(txt,u)=>{const el=b(txt,'',()=>{if(u)location.hash=u});el.disabled=!u;return el};
@@ -358,14 +370,14 @@ function drawWide(){
  }else put(picture,e('p','השקופית טרם נקלטה'));
  const prose=e('article',null,{class:'wide-prose',tabindex:'0','aria-label':'טור הקריאה הנגלל'});
  put(prose,readingIntros(c,h,catchup));
- if(c.paragraphs[h-1])put(prose,e('h3','לשון הרמב״ם · הלכה '+heb(h)),e('p',c.paragraphs[h-1],{class:'text'}));
+ if(c.paragraphs[h-1])put(prose,e('h3','לשון הרמב״ם · '+lessonLabel(c,h)),e('p',c.paragraphs[h-1],{class:'text'}));
  else put(prose,e('p','הנוסח לא נטען כרגע.'),a('למקור בספריא',c.url));
  if(slide?.description)put(prose,e('h3','מה רואים'),e('p',slide.description));
  if(slide?.explanation)put(prose,e('h3','איך זה מסביר את ההלכה'),e('p',slide.explanation));
  if(c.paragraphs.length){
   const mark=b('','primary',async()=>{if(catchup)return catchupNext(d,c,h,refresh);await commit(d,c,h);refresh();setMark()});
-  const setMark=()=>{const is=checked(d,c,h);mark.textContent=catchup?'למדתי · להשלמה הבאה':is?'נלמדה · ביטול סימון':'סמן הלכה כנלמדה';if(!catchup)mark.setAttribute('aria-pressed',String(is));};
-  setMark();put(prose,mark,put(e('p',null,{class:'source'}),a('למקור בספריא',sefaria(c.ref,h))));
+  const setMark=()=>{const is=checked(d,c,h);mark.textContent=catchup?'למדתי · להשלמה הבאה':is?'נלמדה · ביטול סימון':c.preliminary?'סמן סעיף כנלמד':'סמן הלכה כנלמדה';if(!catchup)mark.setAttribute('aria-pressed',String(is));};
+  setMark();put(prose,mark,put(e('p',null,{class:'source'}),a('למקור בספריא',lessonSource(c,h))));
  }
  session.replaceChildren(toolbar,e('p','סובב את הטלפון כדי לקרוא לצד השקופית.',{class:'wide-rotate'}),put(e('div',null,{class:'wide-grid'}),picture,prose));
  if(session.open)title.setAttribute('tabindex','-1'),title.focus({preventScroll:true});
@@ -374,7 +386,7 @@ function navAfter(d,chs,ci,h){
  const nav=e('nav',null,{class:'pager','aria-label':'מעבר בין הלכות'});
  const c=chs[ci],prev=h>1?hash(d,ci,h-1):ci>0&&chs[ci-1].paragraphs.length?hash(d,ci-1,chs[ci-1].paragraphs.length):null;
  const next=h<c.paragraphs.length?hash(d,ci,h+1):ci<chs.length-1?hash(d,ci+1,1):null;
- return put(nav,prev?a('הלכה קודמת',prev,'btn'):e('span',''),next?a('הלכה הבאה',next,'btn primary'):e('span',''));
+ return put(nav,prev?a(c.preliminary?'הסעיף הקודם':'הלכה קודמת',prev,'btn'):e('span',''),next?a(c.preliminary?'הסעיף הבא':'הלכה הבאה',next,'btn primary'):e('span',''));
 }
 async function showDay(d,ci,h,token,catchup=false){
  updateHeading(catchup?'catchup':'today'); const info=calendar[d];
@@ -388,7 +400,8 @@ async function showDay(d,ci,h,token,catchup=false){
   return;
  }
  const busy=e('p','טוען נוסח מלא…',{role:'status'});put(root,busy);
- const remote=sync.connected()?sync.get(d).catch(err=>({error:err})):null;
+ const preliminary=info.items.length===1&&localSources.get(info.items[0][0])?.preliminary;
+ const remote=sync.connected()&&!preliminary?sync.get(d).catch(err=>({error:err})):null;
  const chapters=await Promise.all(info.items.map(([r,n])=>chapter(r,n)));
  if(epoch!==token)return;
  const plan=planFor(chapters);
@@ -409,21 +422,22 @@ async function showDay(d,ci,h,token,catchup=false){
   }
  }
  if(catchup&&syncMessage){closeWide();put(root,e('p',syncMessage,{class:'warning'}),b('נסה שוב','primary',route));busy.remove();return;}
+ if(preliminary&&ci<0){ci=0;h=chapters[0].paragraphs.findIndex((_,i)=>!checked(d,chapters[0],i+1))+1||1;}
  if(catchup&&checked(d,chapters[ci],h)){await route();return;}
  busy.remove(); ci=Math.min(chapters.length-1,Math.max(0,ci));
  const c=chapters[ci];h=Math.min(c.paragraphs.length||1,Math.max(1,h));
- const title=chapters.every(x=>x.name===c.name)?'הלכות '+c.name+' · פרקים '+heb(chapters[0].chapter)+'–'+heb(chapters.at(-1).chapter):chapters.map(x=>x.name+' '+heb(x.chapter)).join(' · ');
+ const title=preliminary?c.name:chapters.every(x=>x.name===c.name)?'הלכות '+c.name+' · פרקים '+heb(chapters[0].chapter)+'–'+heb(chapters.at(-1).chapter):chapters.map(x=>x.name+' '+heb(x.chapter)).join(' · ');
  first.lastElementChild.textContent=title;
  const summary=e('div',null,{class:'summarybar','aria-live':'polite'});put(root,summary);
  const chapNav=e('nav',null,{class:'chapters','aria-label':'פרקי הלימוד'});
- const chapButtons=chapters.map((x,n)=>a('פרק '+heb(x.chapter),hash(d,n),'btn'+(ci===n?' selected':'')));
- chapButtons[ci].setAttribute('aria-current','page');if(!catchup)put(root,put(chapNav,...chapButtons));
- const choose=e('select',null,{class:'halacha-picker','aria-label':'בחירת הלכה'});
+ const chapButtons=chapters.map((x,n)=>a(x.preliminary?x.name:'פרק '+heb(x.chapter),hash(d,n),'btn'+(ci===n?' selected':'')));
+ chapButtons[ci].setAttribute('aria-current','page');if(!catchup&&!preliminary)put(root,put(chapNav,...chapButtons));
+ const choose=e('select',null,{class:'halacha-picker','aria-label':preliminary?'בחירת סעיף':'בחירת הלכה'});
  const halOptions=c.paragraphs.map((_,j)=>e('option',null,{value:j+1}));
  if(halOptions.length){put(choose,...halOptions);choose.value=String(h);choose.addEventListener('change',()=>{location.hash=hash(d,ci,Number(choose.value));});}
  else {put(choose,e('option','אין הלכות זמינות'));choose.disabled=true;}
- const titleH=e('h2','פרק '+heb(c.chapter)+' · הלכה '+heb(h));
- const visual=slideCard(c,h);
+ const titleH=e('h2',lessonTitle(c,h));
+ const visual=preliminary&&!getSlide(c,h)?null:slideCard(c,h);
  const jump=getSlide(c,h)?b('לאיור ולביאור','visual-jump',()=>{
   visual.querySelector('h2').focus({preventScroll:true});
   visual.scrollIntoView({block:'start',behavior:'instant'});
@@ -435,15 +449,15 @@ async function showDay(d,ci,h,token,catchup=false){
  const saveC=b('', '',()=>{commit(d,c,h,true);refresh()});
  const syncLine=e('div',null,{class:'line'});
  if(c.paragraphs.length){
-  put(text,e('p',c.paragraphs[h-1],{class:'text'}),put(e('div',null,{class:'line'}),saveH,catchup||sync.connected()?null:saveC),put(e('p',null,{class:'source'}),a('לנוסח ההלכה בספריא',sefaria(c.ref,h)),' · ',a('לחלוקה היומית באתר חב״ד',chabad(d))));
+  put(text,e('p',c.paragraphs[h-1],{class:'text'}),put(e('div',null,{class:'line'}),saveH,catchup||sync.connected()&&!preliminary?null:saveC),put(e('p',null,{class:'source'}),a('לנוסח בספריא',lessonSource(c,h)),' · ',a('לחלוקה היומית באתר חב״ד',chabad(d))));
  }else{
   put(text,e('p','הנוסח לא נטען כרגע. אפשר ללמוד מהקישור למקור ולחזור כשהטקסט זמין.'),a('לפרק המלא בספריא',c.url,'btn'));
  }
  const launch=b('מסך מלא לרוחב','wide-launch',viewWide);launch.id='wide-launch';
- put(root,catchup?null:syncPanel(d,plan),syncLine,put(e('div',null,{class:'study-tools'}),catchup?null:choose,launch),put(e('div',null,{class:'study'}),text,visual),catchup?put(e('nav',null,{class:'pager'}),b('למדתי · להשלמה הבאה','primary',()=>catchupNext(d,c,h,refresh))):navAfter(d,chapters,ci,h),sync.connected()?null:noteStorage(),
- put(e('p',null,{class:'source muted'}),'לוח: ',a('Hebcal · שלושה פרקים','https://www.hebcal.com/learning/rambam3'),'. נוסח: תורת אמת 363 דרך ספריא, ',a('רישיון CC BY-NC','https://creativecommons.org/licenses/by-nc/4.0/'),'. תגיות תצוגה הוסרו.'));
+ put(root,catchup||preliminary?null:syncPanel(d,plan),syncLine,put(e('div',null,{class:'study-tools'}),catchup?null:choose,launch),put(e('div',null,{class:'study',...(preliminary&&!visual?{style:'grid-template-columns:1fr'}:{})}),text,visual),catchup?put(e('nav',null,{class:'pager'}),b('למדתי · להשלמה הבאה','primary',()=>catchupNext(d,c,h,refresh))):navAfter(d,chapters,ci,h),sync.connected()&&!preliminary?null:noteStorage(),
+ put(e('p',null,{class:'source muted'}),'לוח: ',a('Hebcal · שלושה פרקים','https://www.hebcal.com/learning/rambam3'),preliminary?'. נוסח: ויקיטקסט דרך ספריא (Wikisource Mishneh Torah), ':'. נוסח: תורת אמת 363 דרך ספריא, ',preliminary?a('רישיון CC BY-SA','https://creativecommons.org/licenses/by-sa/4.0/'):a('רישיון CC BY-NC','https://creativecommons.org/licenses/by-nc/4.0/'),'. תגיות תצוגה הוסרו.'));
  function refresh(){
-  if(sync.connected()){
+  if(sync.connected()&&!preliminary){
    const done=prefixFor(d,plan);
    const next=sync.position({plan,done});
    const button=next?a('המשך ללמוד · פרק '+heb(next.chapter)+', הלכה '+heb(next.halacha),hash(d,next.index-1,next.halacha),'btn primary'):null;
@@ -453,13 +467,13 @@ async function showDay(d,ci,h,token,catchup=false){
    if(catchup)put(syncLine,e('span','הלכה עם שקופית אחרי פער ברצף נשמרת במכשיר זה עד השלמת הרצף.',{class:'muted source'}));
   }
   const t=tallyDay(d),total=chapters.reduce((a,x)=>a+x.paragraphs.length,0);
-  summary.replaceChildren(put(e('div',null,{class:'summary-labels'}),e('strong',t.count+(total?' מתוך '+total:'')+' הלכות נלמדו'),e('span',t.done+' מתוך '+t.parts+' פרקים')),progress(t.count,total));
+  summary.replaceChildren(put(e('div',null,{class:'summary-labels'}),e('strong',t.count+(total?' מתוך '+total:'')+(preliminary?' סעיפים נלמדו':' הלכות נלמדו')),e('span',preliminary?'קריאת ההקדמה':t.done+' מתוך '+t.parts+' פרקים')),progress(t.count,total));
   chapButtons.forEach((r,n)=>{const done=readLog(d,chapters[n].ref);r.classList.toggle('done',done.total>0&&done.items.length===done.total);});
-  halOptions.forEach((r,n)=>{r.textContent='הלכה '+heb(n+1)+(checked(d,c,n+1)?' · נלמדה':'');});
-  saveH.textContent=catchup?'למדתי · להשלמה הבאה':checked(d,c,h)?'נלמדה · ביטול סימון':'סמן הלכה כנלמדה';
+  halOptions.forEach((r,n)=>{r.textContent=lessonLabel(c,n+1)+(checked(d,c,n+1)?' · נלמדה':'');});
+  saveH.textContent=catchup?'למדתי · להשלמה הבאה':checked(d,c,h)?'נלמדה · ביטול סימון':c.preliminary?'סמן סעיף כנלמד':'סמן הלכה כנלמדה';
   if(!catchup)saveH.setAttribute('aria-pressed',String(checked(d,c,h)));
   const complete=c.paragraphs.length>0&&readLog(d,c.ref).items.length===c.paragraphs.length;
-  saveC.textContent=complete?'בטל סימון הפרק':'סמן את כל הפרק';saveC.setAttribute('aria-pressed',String(complete));
+  saveC.textContent=complete?'בטל סימון '+(preliminary?'הלימוד':'הפרק'):'סמן את כל '+(preliminary?'הלימוד':'הפרק');saveC.setAttribute('aria-pressed',String(complete));
  }
  refresh();
  syncView.refresh=refresh;
@@ -484,7 +498,7 @@ function showProgress(){
   for(const d of opts){const k=tallyDay(d);put(table,put(e('li',null),e('strong',fmtDate(d)),e('span',k.done+' מתוך '+k.parts+' פרקים'+(k.count?' · '+k.count+' הלכות':''),{class:'muted'}),a(k.full?'פתח יום':'להשלמה',hash(d),'btn')));}
  }
  filter.addEventListener('change',rows);only.addEventListener('change',rows);rows();
- root.replaceChildren(hero('המעקב שלי','רצף והשלמות','יום נחשב מושלם כשכל ההלכות בשלושת הפרקים סומנו. אפשר להשלים ימים גם בדיעבד.'),metrics,put(e('section',null,{class:'panel'}),e('h2','ימי לימוד קודמים'),a('לימוד כל ההשלמות עם שקופיות','#catchup','btn primary'),put(e('div',null,{class:'line'}),filter,put(e('label',null,{for:'only'}),only,' הצג ימים להשלמה בלבד')),table),noteStorage());
+ root.replaceChildren(hero('המעקב שלי','רצף והשלמות','יום נחשב מושלם כשכל סעיפי הלימוד היומי סומנו. אפשר להשלים ימים גם בדיעבד.'),metrics,put(e('section',null,{class:'panel'}),e('h2','ימי לימוד קודמים'),a('לימוד כל ההשלמות עם שקופיות','#catchup','btn primary'),put(e('div',null,{class:'line'}),filter,put(e('label',null,{for:'only'}),only,' הצג ימים להשלמה בלבד')),table),noteStorage());
 }
 async function route(){
  const token=++epoch; const [p,d,n,j]=location.hash.slice(1).split('/');
@@ -498,9 +512,10 @@ async function start(){
   const [body,schedule,slides,intros]=await Promise.all([json('data/text.json'),json('data/calendar.json'),json('data/slides.json'),json('data/intros.json').catch(()=>null)]);
   calendar=schedule;decks=slides;if(intros?.books&&intros?.groups)introductions=intros;
   for(const c of Object.values(body.chapters))localSources.set(c.ref,c);
+  normalizePreliminary(calendar);
   window.addEventListener('hashchange',route);route();
   const pull=()=>{
-   if(document.visibilityState!=='visible'||!sync.connected()||!syncView)return;
+   if(document.visibilityState!=='visible'||!sync.connected()||!syncView||!loadablePlan(syncView.plan))return;
    const view=syncView;
    void sync.get(view.day).then(shared=>{
     if(!shared||syncView!==view||!sync.samePlan(shared.plan,view.plan))return;

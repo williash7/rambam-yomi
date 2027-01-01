@@ -1,10 +1,10 @@
 {
   "files": {
-    "app.js": "dc4e7010cce7465d804bb7dc00cf81ece2394ddf3af4895f32e3828240de40b8",
+    "app.js": "cd1cdb81b1de672d4548bf1b1ca309c23510a548328973920520f5ab98fdadbf",
     "data/calendar.json": "ffbebfe12fb03bb4110aded6a54ebee402d3fc3e4970b6ff6f8cff873dad4fa8",
     "data/intros.json": "e8d2fa9a226698009335551750832874f34237eec5fd1fda0cc6cd9ae5e4c5ee",
     "data/slides.json": "d5086cbdd513c38a51c10cdf5c837d82c1b6ad4db7117d14fb4108622730b4d1",
-    "data/text.json": "e2c117d4b9138b304e74d885f15889b1406171958e4c41e4a6633fa667e83efd",
+    "data/text.json": "979223f77a50f42e43d4901b412adcc97975aeebb5c1ba259ce08d95b8e77774",
     "icons/rambam-192.png": "af8969b5b25265b57d64ee2b1b4bb20f9d750892e9b6c4b06e92b2ddab4b8f04",
     "icons/rambam-512.png": "cf594423a58550c45cf9450a38bc888e39cdb8ec72924279eead919cccd33b64",
     "icons/rambam-maskable-512.png": "a91cfeddeaa7372ba02e70aae30dde8021867701307dd478807e2cb3b8276179",
